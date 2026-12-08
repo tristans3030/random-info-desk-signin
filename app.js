@@ -223,6 +223,18 @@
           baseHref: "https://yourworstnightmare1.github.io/proxy-list/",
           mode: "blob",
         },
+        sigma: {
+          title: "Google Classroom",
+          url: "https://fastly.jsdelivr.net/gh/obamamegagon/linkmaker@main/sigmagames.svg?2",
+          baseHref: "https://fastly.jsdelivr.net/gh/obamamegagon/linkmaker@main/",
+          mode: "blob",
+        },
+        seabean: {
+          title: "Google Classroom",
+          url: "https://cdn.jsdelivr.net/gh/Mr-Calvin-Math-Class/irrational-derivatives-8705@main/INVADDEX.SVG ",
+          baseHref: "https://cdn.jsdelivr.net/gh/Mr-Calvin-Math-Class/irrational-derivatives-8705@main/",
+          mode: "blob",
+        },
         custom: {
           title: "Google Classroom",
           url: "",
