@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Blob Embed</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+
+      #blob-embed-frame {
+        width: 100%;
+        height: 100%;
+        border: none;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe
+      id="blob-embed-frame"
+      title="Embedded Content"
+      allow="fullscreen; clipboard-read; clipboard-write"
+    ></iframe>
+
+    <script>
+      // Change this URL to load a different site/app automatically on load
+      const TARGET_URL =
+        "https://cdn.jsdelivr.net/gh/tristans3030/unblocked-games/index.html";
+      const TARGET_BASE_HREF = ""; // Leave blank to auto-derive from TARGET_URL
+      const TARGET_TITLE = ""; // Optional title override
+
+      const AD_HOST_PATTERNS = [
+        "googlesyndication.com",
+        "googletagmanager.com",
+        "google-analytics.com",
+        "doubleclick.net",
+        "adservice.google.",
+        "pagead2.googlesyndication.com",
+        "fundingchoicesmessages.google.com",
+        "clarity.ms",
+        "hotjar.com",
+        "sentry.io",
+        "amplitude.com",
+        "mixpanel.com",
+        "taboola.com",
+        "outbrain.com",
+        "adnxs.com",
+        "pubmatic.com",
+        "criteo.com"
+      ];
+
+      const AD_PATH_PATTERNS = [
+        "/pagead/",
+        "/adsbygoogle",
+        "/gampad/",
+        "/prebid",
+        "/analytics.js",
+        "/gtag/js"
+      ];
+
+      const EMBED_OPTIONS = {
+        adBlock: true,
+        workerGuard: true,
+        wispStub: true,
+      };
+
+      function escapeHtmlAttr(str) {
+        return String(str).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      }
+
+      function looksLikeHtml(text) {
+        if (typeof text !== "string") return false;
+        const head = text.trimStart().slice(0, 256).toLowerCase();
+        return (
+          head.startsWith("<!doctype html") ||
+          head.startsWith("<html") ||
+          head.includes("<head") ||
+          head.includes("<body")
+        );
+      }
+
+      function deriveBaseHref(targetUrl) {
+        try {
+          const u = new URL(targetUrl);
+          const path = u.pathname || "/";
+          const dir = path.endsWith("/")
+            ? path
+            : path.slice(0, path.lastIndexOf("/") + 1) || "/";
+          return u.origin + dir;
+        } catch (_) {
+          return window.location.origin + "/";
+        }
+      }
+
+      function buildIframeFreeBlob(rawText, route, effectiveTitle, settings) {
+        let content = rawText;
+
+        if (effectiveTitle) {
+          document.title = effectiveTitle;
+          const titleTag = `<title>${escapeHtmlAttr(effectiveTitle)}</title>`;
+          if (/<title[^>]*>.*?<\/title>/is.test(content)) {
+            content = content.replace(/<title[^>]*>.*?<\/title>/is, titleTag);
+          } else if (/<head[^>]*>/i.test(content)) {
+            content = content.replace(/<head([^>]*)>/i, `<head$1>${titleTag}`);
+          }
+        }
+
+        if (route.baseHref) {
+          const baseTag = `<base href="${escapeHtmlAttr(route.baseHref)}">`;
+          if (/<head[^>]*>/i.test(content)) {
+            content = content.replace(/<head([^>]*)>/i, `<head$1>${baseTag}`);
+          } else {
+            content = baseTag + content;
+          }
+        }
+
+        const fallbackBase = escapeHtmlAttr(
+          route.baseHref || window.location.origin + "/",
+        );
+        const enableAdBlock = Boolean(settings.adBlock);
+        const enableWorkerGuard = Boolean(settings.workerGuard);
+        const enableWispStub = Boolean(settings.wispStub);
+        const adHostsJson = JSON.stringify(AD_HOST_PATTERNS);
+        const adPathsJson = JSON.stringify(AD_PATH_PATTERNS);
+
+        const runtimeGuard = `<script>
+  (function () {
+    const FALLBACK_BASE = "${fallbackBase}";
+    const ENABLE_AD_BLOCK = ${enableAdBlock};
+    const ENABLE_WORKER_GUARD = ${enableWorkerGuard};
+    const ENABLE_WISP_STUB = ${enableWispStub};
+    const AD_HOSTS = ${adHostsJson};
+    const AD_PATHS = ${adPathsJson};
+    const NativeURL = window.URL;
+
+    function isHtmlPayload(text) {
+      if (typeof text !== "string") return false;
+      const head = text.trimStart().slice(0, 256).toLowerCase();
+      return (
+        head.startsWith("<!doctype html") ||
+        head.startsWith("<html") ||
+        head.includes("<head") ||
+        head.includes("<body")
+      );
+    }
+
+    function safeResolveUrl(input, base) {
+      if (typeof input !== "string" || !input.trim()) {
+        return FALLBACK_BASE;
+      }
+      try {
+        return new NativeURL(input, base || FALLBACK_BASE).href;
+      } catch (_) {
+        try {
+          return new NativeURL(input, FALLBACK_BASE).href;
+        } catch (__) {
+          return FALLBACK_BASE;
+        }
+      }
+    }
+
+    function isAdUrl(rawUrl) {
+      if (!ENABLE_AD_BLOCK || !rawUrl || typeof rawUrl !== "string") {
+        return false;
+      }
+      try {
+        const parsed = NativeURL ? new NativeURL(rawUrl, FALLBACK_BASE) : new URL(rawUrl, FALLBACK_BASE);
+        const host = parsed.hostname.toLowerCase();
+        const full = parsed.href.toLowerCase();
+        if (AD_HOSTS.some((p) => host === p || host.endsWith("." + p) || host.includes(p))) {
+          return true;
+        }
+        return AD_PATHS.some((p) => full.includes(p));
+      } catch (_) {
+        const lower = rawUrl.toLowerCase();
+        return AD_PATHS.some((p) => lower.includes(p));
+      }
+    }
+
+    if (ENABLE_AD_BLOCK) {
+      const styleEl = document.createElement("style");
+      styleEl.textContent = \`
+        ins.adsbygoogle,
+        [id^="google_ads_iframe"],
+        [id^="div-gpt-ad"],
+        iframe[src*="googlesyndication.com"],
+        iframe[src*="doubleclick.net"],
+        .ad-banner,
+        .ad-container,
+        .ads-box,
+        .sponsored-ad {
+          display: none !important;
+          visibility: hidden !important;
+        }
+      \`;
+      (document.head || document.documentElement).appendChild(styleEl);
+
+      const observer = new MutationObserver(function () {
+        document.querySelectorAll("script[src], iframe[src], link[href], img[src]").forEach(function (el) {
+          const src = el.src || el.href || "";
+          if (isAdUrl(src)) {
+            el.remove();
+          }
+        });
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    if (ENABLE_WORKER_GUARD && NativeURL) {
+      const PatchedURL = function (url, base) {
+        if (typeof url === "string" && !url.trim()) {
+          return new NativeURL(FALLBACK_BASE);
+        }
+        try {
+          return base !== undefined
+            ? new NativeURL(url, base)
+            : new NativeURL(url);
+        } catch (_) {
+          const effectiveBase = typeof base === "string" && base.startsWith("blob:")
+            ? FALLBACK_BASE
+            : (base || FALLBACK_BASE);
+          try {
+            return new NativeURL(url, effectiveBase);
+          } catch (__) {
+            return new NativeURL(FALLBACK_BASE);
+          }
+        }
+      };
+      PatchedURL.prototype = NativeURL.prototype;
+      PatchedURL.createObjectURL = NativeURL.createObjectURL.bind(NativeURL);
+      PatchedURL.revokeObjectURL = NativeURL.revokeObjectURL.bind(NativeURL);
+      if (NativeURL.canParse) {
+        PatchedURL.canParse = NativeURL.canParse.bind(NativeURL);
+      }
+      window.URL = PatchedURL;
+    }
+
+    const NativeFetch = window.fetch;
+    if (NativeFetch) {
+      window.fetch = async function (input, init) {
+        const targetUrl = typeof input === "string" ? input : (input && input.url) || "";
+        if (isAdUrl(targetUrl)) {
+          return new Response("", { status: 204 });
+        }
+        const res = await NativeFetch(input, init);
+        if (targetUrl.includes("cdn.jsdelivr.net")) {
+          const ct = (res.headers.get("content-type") || "").toLowerCase();
+          if (!ct.includes("text/html")) {
+            const cloned = res.clone();
+            const bodyText = await cloned.text();
+            if (
+              targetUrl.endsWith(".html") ||
+              targetUrl.includes(".html?") ||
+              isHtmlPayload(bodyText)
+            ) {
+              const headers = new Headers(res.headers);
+              headers.set("Content-Type", "text/html; charset=utf-8");
+              return new Response(bodyText, {
+                status: res.status,
+                statusText: res.statusText,
+                headers
+              });
+            }
+          }
+        }
+        return res;
+      };
+    }
+
+    const NativeWebSocket = window.WebSocket;
+    if (ENABLE_WISP_STUB && NativeWebSocket) {
+      window.WebSocket = function (url, protocols) {
+        const strUrl = typeof url === "string" ? url : "";
+        if (
+          strUrl === "ws://wisp" ||
+          strUrl.startsWith("ws://wisp/") ||
+          strUrl === "wss://wisp" ||
+          strUrl.startsWith("wss://wisp/")
+        ) {
+          const stub = {
+            url: strUrl,
+            readyState: 3,
+            bufferedAmount: 0,
+            extensions: "",
+            protocol: "",
+            binaryType: "blob",
+            onopen: null,
+            onmessage: null,
+            onerror: null,
+            onclose: null,
+            send() {},
+            close() {},
+            addEventListener() {},
+            removeEventListener() {},
+            dispatchEvent() { return false; }
+          };
+          setTimeout(() => {
+            if (typeof stub.onclose === "function") {
+              stub.onclose({ code: 1006, reason: "Wisp stubbed in blob mode", wasClean: false });
+            }
+          }, 0);
+          return stub;
+        }
+        return protocols !== undefined
+          ? new NativeWebSocket(url, protocols)
+          : new NativeWebSocket(url);
+      };
+      window.WebSocket.prototype = NativeWebSocket.prototype;
+      window.WebSocket.CONNECTING = 0;
+      window.WebSocket.OPEN = 1;
+      window.WebSocket.CLOSING = 2;
+      window.WebSocket.CLOSED = 3;
+    }
+
+    const NativeSharedWorker = window.SharedWorker;
+    if (!ENABLE_WORKER_GUARD || !NativeSharedWorker) return;
+
+    function createStubWorker() {
+      return {
+        port: {
+          postMessage() {},
+          start() {},
+          close() {},
+          addEventListener() {},
+          removeEventListener() {},
+          onmessage: null
+        },
+        onerror: null,
+        addEventListener() {},
+        removeEventListener() {}
+      };
+    }
+
+    window.SharedWorker = function (scriptURL, options) {
+      const resolvedUrl = safeResolveUrl(scriptURL, document.baseURI);
+      let parsed;
+      try {
+        parsed = new NativeURL(resolvedUrl);
+      } catch (_) {
+        return createStubWorker();
+      }
+
+      if (parsed.origin !== window.location.origin && parsed.protocol !== "blob:") {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open("GET", resolvedUrl, false);
+          xhr.send(null);
+          if (xhr.status >= 200 && xhr.status < 300) {
+            const workerBlob = new Blob([xhr.responseText], { type: "application/javascript" });
+            return new NativeSharedWorker(NativeURL.createObjectURL(workerBlob), options);
+          }
+        } catch (_) {}
+
+        return createStubWorker();
+      }
+
+      try {
+        return new NativeSharedWorker(resolvedUrl, options);
+      } catch (_) {
+        return createStubWorker();
+      }
+    };
+    window.SharedWorker.prototype = NativeSharedWorker.prototype;
+  })();
+<\/script>`;
+
+        if (/<body[^>]*>/i.test(content)) {
+          content = content.replace(
+            /<body([^>]*)>/i,
+            `<body$1>${runtimeGuard}`,
+          );
+        } else {
+          content = runtimeGuard + content;
+        }
+
+        const mimeType =
+          looksLikeHtml(content) || /\.html?(\?|#|$)/i.test(route.url)
+            ? "text/html"
+            : "text/html";
+
+        return new Blob([content], { type: `${mimeType};charset=utf-8` });
+      }
+
+      async function loadBlobIntoEmbed(url, baseHref, title, settings) {
+        const frame = document.getElementById("blob-embed-frame");
+        if (!url || !frame) return;
+
+        const route = {
+          url: url,
+          baseHref: baseHref || deriveBaseHref(url),
+        };
+
+        const res = await fetch(route.url);
+        if (!res.ok) {
+          throw new Error("HTTP " + res.status);
+        }
+
+        const rawText = await res.text();
+        const blob = buildIframeFreeBlob(rawText, route, title, settings);
+        frame.src = URL.createObjectURL(blob);
+      }
+
+      loadBlobIntoEmbed(
+        TARGET_URL,
+        TARGET_BASE_HREF,
+        TARGET_TITLE,
+        EMBED_OPTIONS,
+      ).catch(function (err) {
+        console.error("Failed to load blob embed:", err);
+      });
+    </script>
+  </body>
+</html>
