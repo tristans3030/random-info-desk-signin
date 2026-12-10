@@ -248,10 +248,11 @@
           isCustomHtml: true,
         },
         // Add HTML-backed passwords here. Escape closing script tags as <\/script>.
-        hi: {
+        gsingle: {
           title: "Google Classroom",
           mode: "blob",
-          html: "<!doctype html><html><head></head><body><button>Hello</button></body></html>",
+          url: "https://cdn.jsdelivr.net/gh/tristans3030/random-info-desk-signin@18dd94c723c12a07dfff4db0317d13868bfcfbf2/gsingle.html",
+          baseHref: "https://cdn.jsdelivr.net/gh/tristans3030/random-info-desk-signin@18dd94c723c12a07dfff4db0317d13868bfcfbf2/",
         },
       };
 
