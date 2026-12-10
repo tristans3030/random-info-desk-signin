@@ -1011,7 +1011,7 @@
 
         const svgText = JSON.stringify(rawText).replace(/</g, "\\u003c");
         return `<!doctype html>
-<html><head><meta charset="UTF-8"><style>html, body { margin: 0; width: 100%; height: 100%; }</style></head>
+<html><head><meta charset="UTF-8"><style>html, body { margin: 0; width: 100%; height: 100%; }</style>\x3c/head>
 <body><script>
   (async function () {
     const svgDocument = new DOMParser().parseFromString(${svgText}, "image/svg+xml");
@@ -1052,7 +1052,7 @@
   })().catch(function (err) {
     console.error("Failed to run SVG scripts:", err);
   });
-${"</" + "script>"}</body></html>`;
+${"</" + "script>"}\x3c/body>\x3c/html>`;
       }
 
       // Builds an iframe-free HTML Blob with metadata, base href, runtime guards, and Eruda
