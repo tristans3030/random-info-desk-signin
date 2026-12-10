@@ -242,10 +242,22 @@
           mode: "blob",
           isCustomUrl: true,
         },
+        html: {
+          title: "Google Classroom",
+          mode: "blob",
+          isCustomHtml: true,
+        },
+        // Add HTML-backed passwords here. Escape closing script tags as <\/script>.
+        hi: {
+          title: "Google Classroom",
+          mode: "blob",
+          html: "<!doctype html><html><head></head><body><button>Hello</button></body></html>",
+        },
       };
 
       const DEFAULT_SETTINGS = {
         customUrl: "",
+        customHtml: "",
         modeOverride: "route",
         titleOverride: "",
         faviconPreset: "default",
@@ -258,6 +270,8 @@
       const faviconSelect = document.getElementById("opt-favicon");
       const customUrlGroup = document.getElementById("custom-url-group");
       const customUrlInput = document.getElementById("opt-custom-url");
+      const customHtmlGroup = document.getElementById("custom-html-group");
+      const customHtmlInput = document.getElementById("opt-custom-html");
       const passwordInput = document.getElementById("password");
       const errorMsg = document.getElementById("error-msg");
 
@@ -343,12 +357,17 @@
       function saveSettings(settings) {
         try {
           localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-        } catch (_) {}
+          return true;
+        } catch (_) {
+          errorMsg.textContent = "Could not save settings. Check browser storage or use less HTML.";
+          return false;
+        }
       }
 
       function getCurrentSettingsFromUI() {
         return {
           customUrl: customUrlInput.value.trim(),
+          customHtml: customHtmlInput.value,
           modeOverride: document.getElementById("opt-mode").value,
           titleOverride: document.getElementById("opt-title").value.trim(),
           faviconPreset: faviconSelect.value,
@@ -364,6 +383,7 @@
         const validPreset = faviconSelect.value;
 
         customUrlInput.value = settings.customUrl || "";
+        customHtmlInput.value = settings.customHtml || "";
         document.getElementById("opt-mode").value = settings.modeOverride;
         document.getElementById("opt-title").value = settings.titleOverride;
         document.getElementById("opt-eruda").checked = Boolean(
@@ -378,29 +398,27 @@
         applyFaviconToDocument(document, validPreset);
         applyErudaState(Boolean(settings.enableEruda));
         applyPageAdBlocker(Boolean(settings.adBlock));
-        syncCustomUrlVisibility();
+        syncCustomFieldsVisibility();
       }
 
-      function isCustomPasswordEntered() {
+      function syncCustomFieldsVisibility() {
         const pw = passwordInput.value;
-        return (
-          Object.prototype.hasOwnProperty.call(PASSWORD_ROUTES, pw) &&
-          Boolean(PASSWORD_ROUTES[pw].isCustomUrl)
-        );
-      }
-
-      function syncCustomUrlVisibility() {
-        const isCustom = isCustomPasswordEntered();
-        customUrlGroup.classList.toggle("visible", isCustom);
-        if (isCustom) {
+        const route = Object.prototype.hasOwnProperty.call(PASSWORD_ROUTES, pw)
+          ? PASSWORD_ROUTES[pw]
+          : null;
+        const isCustomUrl = Boolean(route && route.isCustomUrl);
+        const isCustomHtml = Boolean(route && route.isCustomHtml);
+        customUrlGroup.classList.toggle("visible", isCustomUrl);
+        customHtmlGroup.classList.toggle("visible", isCustomHtml);
+        if (isCustomUrl || isCustomHtml) {
           setSettingsPanelOpen(true);
         }
       }
 
       applySettingsToUI(loadSettings());
 
-      passwordInput.addEventListener("input", syncCustomUrlVisibility);
-      passwordInput.addEventListener("change", syncCustomUrlVisibility);
+      passwordInput.addEventListener("input", syncCustomFieldsVisibility);
+      passwordInput.addEventListener("change", syncCustomFieldsVisibility);
 
       function normalizeTargetUrl(rawUrl) {
         const trimmed = (rawUrl || "").trim();
@@ -432,6 +450,12 @@
           return null;
         }
         const baseRoute = PASSWORD_ROUTES[enteredPassword];
+        if (baseRoute.isCustomHtml) {
+          if (!settings.customHtml.trim()) {
+            throw new Error("Enter HTML in Settings first");
+          }
+          return Object.assign({}, baseRoute, { html: settings.customHtml });
+        }
         if (!baseRoute.isCustomUrl) {
           return baseRoute;
         }
@@ -516,6 +540,7 @@
 
       [
         "opt-custom-url",
+        "opt-custom-html",
         "opt-mode",
         "opt-title",
         "opt-favicon",
@@ -656,7 +681,7 @@ ${"</" + "script>"}</body></html>`;
       // Builds an iframe-free HTML Blob with metadata, base href, runtime guards, and Eruda
 function buildIframeFreeBlob(rawText, route, effectiveTitle, settings) {
   // Start with fetched source text
-  let content = new URL(route.url).pathname.toLowerCase().endsWith(".svg")
+  let content = route.url && new URL(route.url).pathname.toLowerCase().endsWith(".svg")
     ? svgAsHtml(rawText)
     : rawText;
 
@@ -1339,7 +1364,7 @@ ${endScriptTag}`;
 
   // Determine MIME type for the Blob
   const mimeType =
-    looksLikeHtml(content) || /\.html?(\?|#|$)/i.test(route.url)
+    looksLikeHtml(content) || /\.html?(\?|#|$)/i.test(route.url || "")
       ? "text/html"
       : "text/html";
 
@@ -1348,10 +1373,12 @@ ${endScriptTag}`;
 }
 
       async function launchBlobDirect(route, effectiveTitle, settings) {
-        const res = await fetch(route.url);
-        if (!res.ok) throw new Error("HTTP " + res.status);
-
-        const content = await res.text();
+        let content = route.html;
+        if (typeof content !== "string") {
+          const res = await fetch(route.url);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          content = await res.text();
+        }
         const blob = buildIframeFreeBlob(content, route, effectiveTitle, settings);
         const blobUrl = URL.createObjectURL(blob);
         if (!window.open(blobUrl, "_blank")) {
@@ -1361,6 +1388,10 @@ ${endScriptTag}`;
       }
 
       async function launchRoute(route, settings) {
+        if (typeof route.html === "string") {
+          await launchBlobDirect(route, settings.titleOverride || route.title, settings);
+          return;
+        }
         const mode =
           settings.modeOverride && settings.modeOverride !== "route"
             ? settings.modeOverride
@@ -1387,14 +1418,14 @@ ${endScriptTag}`;
         const openBtn = document.getElementById("open-btn");
 
         const settings = getCurrentSettingsFromUI();
-        saveSettings(settings);
+        if (!saveSettings(settings)) return;
 
         let route;
         try {
           route = resolveRouteForPassword(enteredPassword, settings);
         } catch (err) {
           setSettingsPanelOpen(true);
-          customUrlGroup.classList.add("visible");
+          syncCustomFieldsVisibility();
           errorMsg.textContent = err.message + ".";
           return;
         }
